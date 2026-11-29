@@ -1,0 +1,35 @@
+name: Static application integrity
+on:
+  pull_request:
+  push:
+    branches: [main, 'repair/**']
+permissions:
+  contents: read
+jobs:
+  integrity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify application entry points and assets
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          from urllib.parse import urlsplit
+          import json
+          class Assets(HTMLParser):
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  url = a.get('src') if tag == 'script' else a.get('href') if tag == 'link' and a.get('rel') == 'stylesheet' else None
+                  if url:
+                      u = urlsplit(url)
+                      if not u.scheme and not u.netloc:
+                          p = Path(urlsplit(url).path.lstrip('/')) if url.startswith('/') else self.page.parent / u.path
+                          assert p.is_file(), f'{self.page}: missing {p}'
+          for name in ['index.html', '404.html', 'music/index.html']:
+              p = Path(name)
+              parser = Assets(); parser.page = p; parser.feed(p.read_text())
+          json.loads(Path('vercel.json').read_text())
+          assert Path('_redirects').is_file()
+          print('Static entry points and referenced local assets verified')
+          PY
